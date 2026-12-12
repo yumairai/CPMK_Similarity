@@ -1,0 +1,14 @@
+kode,level,induk,teks
+CPMK-1,CPMK,,Mahasiswa mampu menjelaskan konsep dasar machine learning dan jenis-jenis pembelajaran
+CPMK-2,CPMK,,Mahasiswa mampu menerapkan algoritma supervised learning untuk klasifikasi dan regresi
+CPMK-3,CPMK,,Mahasiswa mampu mengevaluasi kinerja model menggunakan metrik yang sesuai
+CPMK-4,CPMK,,Mahasiswa mampu menerapkan teknik clustering untuk pengelompokan data
+CPMK-5,CPMK,,Mahasiswa mampu menyusun laporan proyek dan mempresentasikan hasil analisis data
+SUB-1.1,SUB,CPMK-1,"Mahasiswa mampu membedakan supervised, unsupervised, dan reinforcement learning"
+SUB-1.2,SUB,CPMK-1,Mahasiswa mampu menjelaskan tahapan pra-pemrosesan data seperti normalisasi dan penanganan nilai hilang
+SUB-2.1,SUB,CPMK-2,Mahasiswa mampu mengimplementasikan regresi linier dan regresi logistik
+SUB-2.2,SUB,CPMK-2,Mahasiswa mampu membangun model decision tree dan random forest
+SUB-3.1,SUB,CPMK-3,"Mahasiswa mampu menghitung akurasi, presisi, recall, dan F1-score"
+SUB-3.2,SUB,CPMK-3,Mahasiswa mampu menerapkan k-fold cross validation untuk mencegah overfitting
+SUB-4.1,SUB,CPMK-4,Mahasiswa mampu menerapkan algoritma K-Means dan menentukan jumlah klaster optimal
+SUB-5.1,SUB,CPMK-5,Mahasiswa mampu bekerja sama dalam tim untuk menyelesaikan proyek

@@ -1,0 +1,14 @@
+kode,level,induk,teks
+CPMK-01,CPMK,,Mampu memahami prinsip-prinsip pembelajaran mesin serta kategorinya
+CPMK-02,CPMK,,Mampu menggunakan metode klasifikasi dan regresi berbasis data berlabel
+CPMK-03,CPMK,,Mampu mengukur dan membandingkan performa model pembelajaran mesin
+CPMK-04,CPMK,,Mampu merancang jaringan saraf tiruan dan deep learning sederhana
+CPMK-05,CPMK,,Mampu memahami isu etika dan bias dalam penerapan kecerdasan buatan
+SUB-01.1,SUB,CPMK-01,Mampu menguraikan perbedaan pembelajaran terawasi dan tidak terawasi
+SUB-01.2,SUB,CPMK-01,Mampu melakukan pembersihan data dan transformasi fitur
+SUB-02.1,SUB,CPMK-02,Mampu menerapkan regresi logistik dan k-nearest neighbors
+SUB-02.2,SUB,CPMK-02,Mampu menerapkan support vector machine untuk klasifikasi
+SUB-03.1,SUB,CPMK-03,Mampu menggunakan confusion matrix serta metrik precision dan recall
+SUB-04.1,SUB,CPMK-04,Mampu melatih multilayer perceptron dengan backpropagation
+SUB-04.2,SUB,CPMK-04,Mampu membangun convolutional neural network untuk klasifikasi citra
+SUB-05.1,SUB,CPMK-05,Mampu mengidentifikasi bias data dan dampaknya terhadap keadilan model
