@@ -7,12 +7,25 @@ atau BERBEDA, lalu item tanpa padanan ditandai sebagai gap.
 ## Struktur
 
 ```
-cpmk/       backend: validasi data, model, dan analisis
+app.py      dashboard Streamlit (CPMK Atlas)
+cpmk/       backend: validasi data, model, analisis, Bloom, hierarki
 data/       contoh CPMK dua universitas
 notebook/   fine-tuning dan benchmark model (dijalankan di Google Colab)
 ```
 
-Tampilan (dashboard) belum ada di repo ini; dibuat terpisah di atas paket `cpmk/`.
+## Dashboard
+
+```bash
+streamlit run app.py
+```
+
+Tab: Ringkasan (indeks kesetaraan + gauge), Hierarki (treemap CPMK→Sub dan skor gabungan),
+Peta & Alur (Sankey dan peta semantik 2D), Bloom (profil kognitif dan peringatan beda level),
+Detail (heatmap, padanan, 1-ke-1 Hungarian, pencarian bebas), Gap, Export Excel.
+
+Level Bloom dideteksi dari kamus kata kerja operasional (`cpmk/bloom.py`), bukan model;
+kata kerja di luar kamus ditandai tidak terdeteksi. Indeks kesetaraan = rata-rata dua arah
+dari porsi SETARA (bobot 1) dan BERKAITAN (bobot 0,5).
 
 ## Model
 

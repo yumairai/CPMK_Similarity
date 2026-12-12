@@ -61,3 +61,12 @@ def to_excel(pairs_a, gap_a, gap_b, matrix_df) -> bytes:
         gap_b.to_excel(writer, sheet_name="Gap B", index=False)
         matrix_df.to_excel(writer, sheet_name="Matriks")
     return buf.getvalue()
+
+
+def to_excel_sheets(sheets: dict) -> bytes:
+    """Tulis banyak DataFrame ke satu file Excel: {nama sheet: DataFrame}. Nama dipotong 31 karakter."""
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        for name, frame in sheets.items():
+            frame.to_excel(writer, sheet_name=name[:31], index=False)
+    return buf.getvalue()

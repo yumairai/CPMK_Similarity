@@ -1,4 +1,7 @@
 pandas
 numpy
+scipy
 openpyxl
+plotly
+streamlit
 sentence-transformers
