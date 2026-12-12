@@ -1,54 +1,82 @@
-# Dashboard Perbandingan CPMK / Sub-CPMK
+# Perbandingan CPMK / Sub-CPMK Antar Universitas
 
-Aplikasi Streamlit untuk membandingkan rumusan CPMK dan Sub-CPMK dua universitas
-memakai model embedding E5 (hasil fine-tuning `intfloat/multilingual-e5-base`).
+Proyek untuk menilai kemiripan semantik rumusan CPMK dan Sub-CPMK dua universitas
+dengan model yang di-fine-tune. Tiap item diberi skor dan label SETARA, BERKAITAN,
+atau BERBEDA, lalu item tanpa padanan ditandai sebagai gap.
 
-## Cara menjalankan
+## Struktur
 
-```bash
-pip install -r requirements.txt
-streamlit run app.py
 ```
+cpmk/       backend: validasi data, model, dan analisis
+data/       contoh CPMK dua universitas
+notebook/   fine-tuning dan benchmark model (dijalankan di Google Colab)
+```
+
+Tampilan (dashboard) belum ada di repo ini; dibuat terpisah di atas paket `cpmk/`.
 
 ## Model
 
-- Default: `intfloat/multilingual-e5-base` (diunduh otomatis dari Hugging Face).
-- Untuk memakai model hasil fine-tuning, isi **Path / Hub ID model** di sidebar
-  dengan folder hasil `model.save(...)` dari notebook, atau set env var:
+Data latih 4.110 pasangan, validasi 749, uji 764. Hasil pada data uji setelah fine-tuning:
+
+| Model | Arsitektur | Spearman | Hard-Neg AUC | MAE | Macro F1 |
+|-------|------------|----------|--------------|-----|----------|
+| multilingual-e5-base | Bi-Encoder | 0.9459 | 0.9992 | 0.1146 | 0.7956 |
+| all-indo-e5-small-v4 | Bi-Encoder | 0.9334 | 0.9981 | 0.1608 | 0.6839 |
+| indobert-base-p1 | Cross-Encoder | 0.9317 | 0.9997 | 0.0776 | 0.8084 |
+
+Backend memakai `multilingual-e5-base` (Spearman tertinggi). Cross-Encoder hanya
+pembanding di notebook dan belum didukung backend.
+
+## Instalasi
 
 ```bash
-MODEL_PATH=./model_cpmk_e5 streamlit run app.py
+pip install -r requirements.txt
+python -m cpmk.pipeline   # cek cepat tanpa download model, harus mencetak "ok"
 ```
 
-Teks di-encode dengan prefix `"query: "` dan `normalize_embeddings=True`,
-sehingga skor kemiripan = cosine similarity (dot product).
+## Cara pakai
 
-## Label (bisa diubah lewat slider)
+```python
+import pandas as pd
 
-| Skor        | Label     |
-|-------------|-----------|
-| ≥ 0.65      | SETARA    |
-| 0.45 – 0.65 | BERKAITAN |
-| < 0.45      | BERBEDA   |
+from cpmk.analysis import to_excel
+from cpmk.config import DATA_DIR, DEFAULT_MODEL
+from cpmk.data import clean_and_validate
+from cpmk.model import load_model
+from cpmk.pipeline import compare
 
-## Format data
+df_a, errors_a, warnings_a = clean_and_validate(pd.read_csv(DATA_DIR / "univ_a.csv", dtype=str), "Univ A")
+df_b, errors_b, warnings_b = clean_and_validate(pd.read_csv(DATA_DIR / "univ_b.csv", dtype=str), "Univ B")
+# kalau errors_* tidak kosong, df-nya None: tampilkan error dan berhenti
 
-CSV atau Excel dengan kolom:
+model = load_model(DEFAULT_MODEL)  # diunduh sekali; di dashboard, cache hasilnya
+hasil = compare(model, df_a, df_b)
+excel = to_excel(hasil["pairs_a"], hasil["gap_a"], hasil["gap_b"], hasil["matrix"])
+```
+
+## Input
+
+CSV atau Excel dengan kolom berikut (contoh di `data/`):
 
 | kolom | isi |
 |-------|-----|
 | kode  | kode item, mis. `CPMK-1`, `SUB-1.1` |
 | level | `CPMK` atau `SUB` |
-| induk | kode CPMK induk (untuk Sub-CPMK), boleh kosong |
+| induk | kode CPMK induk, boleh kosong |
 | teks  | rumusan CPMK / Sub-CPMK |
 
-Contoh ada di `data/univ_a.csv` dan `data/univ_b.csv`; template bisa diunduh dari sidebar.
-Bisa juga menempel teks langsung (satu CPMK per baris).
+## Output `compare()`
 
-## Isi dashboard
+| kunci | isi |
+|-------|-----|
+| `pairs_a`, `pairs_b` | padanan terbaik tiap item: Kode, Teks, Kode Terdekat, Teks Terdekat, Skor, Label, Saling Terbaik |
+| `gap_a`, `gap_b` | item tanpa padanan (skor < ambang BERKAITAN) |
+| `matrix` | skor semua pasangan A × B |
+| `coverage_a`, `coverage_b` | porsi item yang punya padanan (0 sampai 1) |
 
-1. **Input Data** – upload / tempel / data contoh, validasi kolom, teks kosong, dan duplikat.
-2. **Ringkasan** – KPI, cakupan dua arah, donut label, histogram skor.
-3. **Kesamaan** – heatmap A × B, tabel padanan terbaik (dengan penanda saling terbaik), top-3 kandidat.
-4. **Gap** – item tanpa padanan (skor maksimum < ambang BERKAITAN) di masing-masing universitas.
-5. **Export** – file Excel dengan sheet Pasangan, Gap A, Gap B, Matriks.
+Label: skor ≥ 0.65 SETARA, ≥ 0.45 BERKAITAN, selain itu BERBEDA.
+Ambang bisa diubah lewat `compare(..., t_setara=..., t_berkaitan=...)`.
+
+Fungsi bantu lain: `cpmk.data.read_upload`, `parse_pasted`, `template_csv`, dan `cpmk.analysis.top_k`.
+
+Model default `odeee/cpmk-multilingual-e5-base`, bisa diganti lewat env var `MODEL_PATH`.
