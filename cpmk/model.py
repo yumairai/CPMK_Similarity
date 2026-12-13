@@ -1,14 +1,31 @@
 
-"""Memuat model embedding dan meng-encode teks (format E5)."""
+"""Memuat model (bi-encoder E5 atau cross-encoder) dan menghitung kemiripan."""
+
+import threading
 
 import numpy as np
-from sentence_transformers import SentenceTransformer, models
+import torch
+from sentence_transformers import CrossEncoder, SentenceTransformer, models
+from transformers import AutoConfig
 
 MAX_SEQ_LENGTH = 256
 
 
+# from_pretrained tidak aman dijalankan paralel, jadi pemuatan bergantian
+_LOAD_LOCK = threading.Lock()
+
+
 def load_model(model_path: str):
-    """Muat model dengan Transformer dan Mean Pooling."""
+    with _LOAD_LOCK:
+        return _load_model(model_path)
+
+
+def _load_model(model_path: str):
+    """Cross-encoder dikenali dari arsitekturnya; selain itu bi-encoder dengan Mean Pooling."""
+    architectures = AutoConfig.from_pretrained(model_path).architectures or []
+    if any(a.endswith("ForSequenceClassification") for a in architectures):
+        # skor mentah (tanpa sigmoid) dan max_length 192, sama seperti saat training di notebook
+        return CrossEncoder(model_path, max_length=192, activation_fn=torch.nn.Identity())
 
     # Muat komponen Transformer
     word = models.Transformer(
@@ -16,12 +33,7 @@ def load_model(model_path: str):
         max_seq_length=MAX_SEQ_LENGTH,
     )
 
-    # Ambil dimensi embedding secara kompatibel
-    get_dim = (
-        getattr(word, "get_word_embedding_dimension", None)
-        or word.get_embedding_dimension
-    )
-    embedding_dimension = get_dim()
+    embedding_dimension = word.get_embedding_dimension()
 
     # Buat Mean Pooling secara manual
     pool = models.Pooling(
@@ -50,3 +62,13 @@ def encode_texts(model, texts, batch_size: int = 32) -> np.ndarray:
     )
 
     return np.asarray(embeddings, dtype=np.float32)
+
+
+def similarity(model, texts_a, texts_b) -> np.ndarray:
+    """Matriks skor len(texts_a) x len(texts_b)."""
+    if not isinstance(model, CrossEncoder):
+        return encode_texts(model, texts_a) @ encode_texts(model, texts_b).T
+    # shortcut: menilai semua A x B pasangan, lambat untuk ratusan item; saring dulu pakai bi-encoder kalau perlu
+    pairs = [(str(a).strip(), str(b).strip()) for a in texts_a for b in texts_b]
+    scores = np.asarray(model.predict(pairs, show_progress_bar=False), dtype=np.float32)
+    return np.clip(scores, 0.0, 1.0).reshape(len(texts_a), len(texts_b))

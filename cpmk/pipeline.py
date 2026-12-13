@@ -4,7 +4,7 @@ import pandas as pd
 
 from .analysis import best_match_table, mutual_best
 from .config import T_BERKAITAN, T_SETARA
-from .model import encode_texts
+from .model import similarity
 
 
 def compare_from_sim(sim, df_a, df_b, t_setara=T_SETARA, t_berkaitan=T_BERKAITAN) -> dict:
@@ -29,11 +29,13 @@ def compare_from_sim(sim, df_a, df_b, t_setara=T_SETARA, t_berkaitan=T_BERKAITAN
 
 def compare(model, df_a, df_b, t_setara=T_SETARA, t_berkaitan=T_BERKAITAN) -> dict:
     """df_a dan df_b harus sudah lolos clean_and_validate dan tidak kosong."""
-    sim = encode_texts(model, df_a["teks"]) @ encode_texts(model, df_b["teks"]).T
+    sim = similarity(model, df_a["teks"], df_b["teks"])
     return compare_from_sim(sim, df_a, df_b, t_setara, t_berkaitan)
 
 
 if __name__ == "__main__":  # self-check tanpa download model: python -m cpmk.pipeline
+    from sentence_transformers import CrossEncoder
+
     class FakeModel:
         vectors = {"query: x": [1.0, 0.0], "query: y": [0.0, 1.0]}
 
@@ -47,4 +49,12 @@ if __name__ == "__main__":  # self-check tanpa download model: python -m cpmk.pi
     assert list(r["gap_a"]["Kode"]) == ["A2"] and r["gap_b"].empty
     assert r["coverage_a"] == 0.5 and r["coverage_b"] == 1
     assert r["matrix"].shape == (2, 1)
+    class FakeCross(CrossEncoder):
+        def __init__(self):
+            pass
+
+        def predict(self, pairs, **_):
+            return [1.2 if x == y else -0.1 for x, y in pairs]
+
+    assert compare(FakeCross(), a, b)["matrix"].values.tolist() == [[1.0], [0.0]]
     print("ok")

@@ -8,6 +8,8 @@ Jalankan:  streamlit run app.py
 """
 
 import html
+import logging
+import threading
 
 import numpy as np
 import pandas as pd
@@ -20,6 +22,7 @@ from cpmk.bloom import BLOOM_LEVELS, add_bloom, bloom_label
 from cpmk.config import (
     DATA_DIR,
     DEFAULT_MODEL,
+    MODELS,
     LABEL_BERBEDA,
     LABEL_BERKAITAN,
     LABEL_COLORS,
@@ -39,7 +42,7 @@ from cpmk.insights import (
     orphan_indices,
     project_2d,
 )
-from cpmk.model import encode_texts, load_model
+from cpmk.model import CrossEncoder, encode_texts, load_model, similarity
 from cpmk.pipeline import compare_from_sim
 
 st.set_page_config(page_title="CPMK Atlas", page_icon="🧭", layout="wide", initial_sidebar_state="expanded")
@@ -155,15 +158,34 @@ def short(text, n=70):
 # ---------------------------------------------------------------------------
 # Model & embedding (cache)
 # ---------------------------------------------------------------------------
-@st.cache_resource(show_spinner="Memuat model embedding…")
+@st.cache_resource(show_spinner="Memuat model embedding…", max_entries=4)
 def get_model(model_path: str):
     return load_model(model_path)
+
+
+@st.cache_resource(show_spinner=False)
+def preload_models():
+    """Sekali per server: muat model lain di latar belakang supaya ganti model cepat."""
+
+    def run():
+        for name in MODELS:
+            try:
+                get_model(name)
+            except Exception:  # error-nya tetap tampil saat model itu dipilih
+                logging.exception("Gagal preload model %s", name)
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 @st.cache_data(show_spinner="Menghitung embedding…")
 def embed(_model, model_path: str, texts: tuple) -> np.ndarray:
     """model_path hanya kunci cache (model sendiri tidak di-hash)."""
     return encode_texts(_model, texts)
+
+
+@st.cache_data(show_spinner="Menghitung skor…")
+def score_matrix(_model, model_path: str, texts_a: tuple, texts_b: tuple) -> np.ndarray:
+    return similarity(_model, texts_a, texts_b)
 
 
 # ---------------------------------------------------------------------------
@@ -203,10 +225,12 @@ def input_section(col, key, default_name, sample_file, color):
 with st.sidebar:
     st.markdown("### 🧭 CPMK Atlas")
     st.caption("Panel kontrol analisis")
-    model_path = st.text_input(
-        "Path / Hub ID model",
-        DEFAULT_MODEL,
-        help="Folder hasil fine-tuning atau ID Hugging Face. Bisa juga lewat env var MODEL_PATH.",
+    model_path = st.selectbox(
+        "Model",
+        list(dict.fromkeys([DEFAULT_MODEL, *MODELS])),
+        format_func=lambda m: m.split("/")[-1],
+        accept_new_options=True,
+        help="Pilih model, atau ketik ID Hugging Face / folder lain.",
     )
     st.markdown("**Ambang label**")
     t_setara = st.slider("SETARA jika skor ≥", 0.0, 1.0, T_SETARA, 0.01)
@@ -273,10 +297,10 @@ try:
 except Exception as exc:  # path salah, tidak ada internet, dll.
     st.error(f"Gagal memuat model '{model_path}': {exc}")
     st.stop()
+preload_models()
 
-emb_a = embed(model, model_path, tuple(df_a["teks"]))
-emb_b = embed(model, model_path, tuple(df_b["teks"]))
-sim_full = emb_a @ emb_b.T  # ternormalisasi -> dot product = cosine
+is_cross = isinstance(model, CrossEncoder)  # cross-encoder tidak menghasilkan embedding
+sim_full = score_matrix(model, model_path, tuple(df_a["teks"]), tuple(df_b["teks"]))
 
 # Hierarki selalu dihitung dari data lengkap.
 groups_a, groups_b = build_groups(df_a), build_groups(df_b)
@@ -296,7 +320,6 @@ else:
         st.error(f"Tidak ada item level {level_filter} di salah satu universitas.")
         st.stop()
 va, vb = df_a.iloc[ia].reset_index(drop=True), df_b.iloc[ib].reset_index(drop=True)
-ea, eb = emb_a[ia], emb_b[ib]
 sim = sim_full[np.ix_(ia, ib)]
 
 res = compare_from_sim(sim, va, vb, t_setara, t_berkaitan)
@@ -517,32 +540,35 @@ with tab_peta:
         fig.update_layout(title=dict(text=f"{name_a}  →  {name_b}", font=dict(size=14, color=MUTED)))
         st.plotly_chart(style(fig, max(380, 34 * max(len(va), len(vb)))), width="stretch")
 
-    section("Peta semantik", "PCA 2D dari embedding; garis = padanan saling terbaik")
-    coords = project_2d(np.vstack([ea, eb]))
-    ca, cb = coords[: len(va)], coords[len(va) :]
-    ma_flag, _ = mutual_best(sim)
-    fig = go.Figure()
-    xs, ys = [], []
-    for i, j in enumerate(sim.argmax(axis=1)):
-        if ma_flag[i] and sim[i, j] >= t_berkaitan:
-            xs += [ca[i, 0], cb[j, 0], None]; ys += [ca[i, 1], cb[j, 1], None]
-    fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color="rgba(167,139,250,.55)", width=1.6),
-                             hoverinfo="skip", name="padanan"))
-    for coords_, df_, name_, color_ in ((ca, va, name_a, COLOR_A), (cb, vb, name_b, COLOR_B)):
-        fig.add_trace(
-            go.Scatter(
-                x=coords_[:, 0], y=coords_[:, 1], mode="markers+text", name=name_, text=df_["kode"],
-                textposition="top center", textfont=dict(size=10, color=MUTED),
-                marker=dict(size=np.where(df_["level"] == "CPMK", 17, 10), color=color_,
-                            line=dict(color="#fff", width=1.2), opacity=0.92,
-                            symbol=np.where(df_["level"] == "CPMK", "diamond", "circle")),
-                customdata=[short(t, 90) for t in df_["teks"]],
-                hovertemplate="<b>%{text}</b><br>%{customdata}<extra></extra>",
+    if is_cross:
+        st.info("Peta semantik butuh embedding, jadi hanya tersedia untuk model bi-encoder.")
+    else:
+        section("Peta semantik", "PCA 2D dari embedding; garis = padanan saling terbaik")
+        coords = project_2d(np.vstack([embed(model, model_path, tuple(va["teks"])), embed(model, model_path, tuple(vb["teks"]))]))
+        ca, cb = coords[: len(va)], coords[len(va) :]
+        ma_flag, _ = mutual_best(sim)
+        fig = go.Figure()
+        xs, ys = [], []
+        for i, j in enumerate(sim.argmax(axis=1)):
+            if ma_flag[i] and sim[i, j] >= t_berkaitan:
+                xs += [ca[i, 0], cb[j, 0], None]; ys += [ca[i, 1], cb[j, 1], None]
+        fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", line=dict(color="rgba(167,139,250,.55)", width=1.6),
+                                 hoverinfo="skip", name="padanan"))
+        for coords_, df_, name_, color_ in ((ca, va, name_a, COLOR_A), (cb, vb, name_b, COLOR_B)):
+            fig.add_trace(
+                go.Scatter(
+                    x=coords_[:, 0], y=coords_[:, 1], mode="markers+text", name=name_, text=df_["kode"],
+                    textposition="top center", textfont=dict(size=10, color=MUTED),
+                    marker=dict(size=np.where(df_["level"] == "CPMK", 17, 10), color=color_,
+                                line=dict(color="#fff", width=1.2), opacity=0.92,
+                                symbol=np.where(df_["level"] == "CPMK", "diamond", "circle")),
+                    customdata=[short(t, 90) for t in df_["teks"]],
+                    hovertemplate="<b>%{text}</b><br>%{customdata}<extra></extra>",
+                )
             )
-        )
-    fig.update_xaxes(visible=False); fig.update_yaxes(visible=False)
-    st.plotly_chart(style(fig, 520), width="stretch")
-    st.caption("◆ CPMK · ● Sub-CPMK. Item yang berdekatan secara makna mengumpul; item menyendiri adalah kandidat gap.")
+        fig.update_xaxes(visible=False); fig.update_yaxes(visible=False)
+        st.plotly_chart(style(fig, 520), width="stretch")
+        st.caption("◆ CPMK · ● Sub-CPMK. Item yang berdekatan secara makna mengumpul; item menyendiri adalah kandidat gap.")
 
 # ---------------------------------------------------------------------------
 # 🎯 Bloom
@@ -640,12 +666,12 @@ with tab_detail:
     section("🔎 Cari bebas", "ketik satu rumusan CPMK, lihat padanannya di kedua universitas")
     query = st.text_input("Rumusan CPMK", placeholder="mis. Mahasiswa mampu menerapkan algoritma klasifikasi")
     if query.strip():
-        q = embed(model, model_path, (query.strip(),))
+        q = (query.strip(),)
         q1, q2 = st.columns(2)
         q1.markdown(f"**{name_a}**")
-        q1.dataframe(top_k((q @ emb_a.T)[0], df_a), width="stretch", hide_index=True)
+        q1.dataframe(top_k(score_matrix(model, model_path, q, tuple(df_a["teks"]))[0], df_a), width="stretch", hide_index=True)
         q2.markdown(f"**{name_b}**")
-        q2.dataframe(top_k((q @ emb_b.T)[0], df_b), width="stretch", hide_index=True)
+        q2.dataframe(top_k(score_matrix(model, model_path, q, tuple(df_b["teks"]))[0], df_b), width="stretch", hide_index=True)
 
 # ---------------------------------------------------------------------------
 # 🕳️ Gap

@@ -37,8 +37,8 @@ Data latih 4.110 pasangan, validasi 749, uji 764. Hasil pada data uji setelah fi
 | all-indo-e5-small-v4 | Bi-Encoder | 0.9334 | 0.9981 | 0.1608 | 0.6839 |
 | indobert-base-p1 | Cross-Encoder | 0.9317 | 0.9997 | 0.0776 | 0.8084 |
 
-Backend memakai `multilingual-e5-base` (Spearman tertinggi). Cross-Encoder hanya
-pembanding di notebook dan belum didukung backend.
+Default `multilingual-e5-base` (Spearman tertinggi). Ketiga model bisa dipilih; Cross-Encoder
+menilai tiap pasangan satu per satu sehingga lebih lambat.
 
 ## Instalasi
 
