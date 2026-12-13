@@ -8,21 +8,32 @@ import torch
 from sentence_transformers import CrossEncoder, SentenceTransformer, models
 from transformers import AutoConfig
 
+import streamlit as st
+
 MAX_SEQ_LENGTH = 256
 
 
 # from_pretrained tidak aman dijalankan paralel, jadi pemuatan bergantian
 _LOAD_LOCK = threading.Lock()
 
+def get_hf_token():
+    try:
+        return st.secrets.get("HF_TOKEN", None)
+    except Exception:
+        return None
 
 def load_model(model_path: str):
+    hf_token = get_hf_token()
     with _LOAD_LOCK:
-        return _load_model(model_path)
+        return _load_model(model_path, hf_token)
 
 
-def _load_model(model_path: str):
+def _load_model(model_path: str, hf_token: str):
     """Cross-encoder dikenali dari arsitekturnya; selain itu bi-encoder dengan Mean Pooling."""
-    architectures = AutoConfig.from_pretrained(model_path).architectures or []
+    architectures = AutoConfig.from_pretrained(
+        model_path,
+        token=hf_token,
+    ).architectures or []
     if any(a.endswith("ForSequenceClassification") for a in architectures):
         # skor mentah (tanpa sigmoid) dan max_length 192, sama seperti saat training di notebook
         return CrossEncoder(model_path, max_length=192, activation_fn=torch.nn.Identity())
@@ -31,6 +42,7 @@ def _load_model(model_path: str):
     word = models.Transformer(
         model_path,
         max_seq_length=MAX_SEQ_LENGTH,
+        model_args={"token": hf_token},
     )
 
     embedding_dimension = word.get_embedding_dimension()
